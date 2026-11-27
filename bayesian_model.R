@@ -3,6 +3,9 @@ library(rethinking)
 library(ggplot2)
 library(tidyr)
 
+
+#######processing data ###########
+
 processin_data_model <- function (site, name ="cj", ind = FALSE) {
   result <- site %>%
     mutate(binom=paste(Gen, Spp, sep = "_"))
@@ -107,59 +110,154 @@ all_sites_model_ba <- bind_rows(
 
 
 ggplot(all_sites_model_ind,
-       aes(altitude, n,
+       aes(altitude, n ,
            group = Distri, color = Distri)) +
   geom_point(alpha = 0.5) +
   theme_classic()
 
 
 
+
+
+
+
 all_sites_model_ind <-
-  mutate(all_sites_model,
+  mutate(all_sites_model_ind,
          distri_fac= factor(Distri),
          distri_integer = as.integer(distri_fac),
          distri_id = factor(distri_integer),
          spp_fac = factor (binom),
          spp_integer = as.integer(spp_fac),
          spp_id = factor(spp_integer),
+         site_fac = factor (site),
+         site_integer = as.integer(site_fac),
+         site_id = factor(site_integer),
          log_n = log (n))
 
+all_sites_model_ba <-
+  mutate(all_sites_model_ba,
+         distri_fac= factor(Distri),
+         distri_integer = as.integer(distri_fac),
+         distri_id = factor(distri_integer),
+         spp_fac = factor (binom),
+         spp_integer = as.integer(spp_fac),
+         spp_id = factor(spp_integer),
+         site_fac = factor (site),
+         site_integer = as.integer(site_fac),
+         site_id = factor(site_integer),
+         basal_a_scaled = as.numeric (scale(basal_area_ind)),
+         temp_mean_scaled = as.numeric (scale(temp_mean)) )
+
 #######model n amostral poison ######
- model_simple <- ulam( alist(
+ model_test_ind <- ulam( alist(
     n ~ dpois (lambda),
-    log (lambda) <- log_n + a[distri_id] + b_d[distri_id] * temp_mean ,
+    log (lambda) <- log_n +
+      a[distri_id] + a_z[site_id] * sigma_site +
+      b1[distri_id] * temp_mean ,
     a[distri_id] ~ dnorm (mu_a, sigma_a),
-    b_d[distri_id] ~ dnorm (mu_b, sigma_b),
+    a_z[site_id] ~ dnorm (0,0.5),
+    b1[distri_id] ~ dnorm (mu_b, sigma_b),
     mu_a ~ dnorm (0,0.5),
     mu_b ~ dnorm (0,1),
-    c(sigma_a, sigma_b) ~ exponential (1),
-    gq> vector[pais]:b <<- b0 + bz * sigma_pais
+    c(sigma_a, sigma_b, sigma_site) ~ exponential (1),
+    gq> vector[site_id]:b <<- a + a_z * sigma_site
   ), data = all_sites_model_ind[, c("log_n",
                                 "distri_id",
-                                "temp_mean", "n")] ,
+                                "temp_mean", "n", "site_id")] ,
   chains=4 , cores=4
   )
 
 
-
-precis (model_simple, depth = 2)
-plot (precis (model_simple, depth = 2))
+precis (model_test_ind, depth = 2)
+plot (precis (model_test_ind, depth = 2))
 
 
 #########model basal area normal########
 
-model_simple <- ulam( alist(
-  n ~ dnorm (mu. sigma),
-  mu <- a[distri_id] + b_d[distri_id] * temp_mean ,
+model_simple_ab <- ulam( alist(
+  basal_a_scaled ~ dnorm (mu, sigma),
+  mu <- a[distri_id] + b_d[distri_id] * temp_mean_scaled ,
   a[distri_id] ~ dnorm (mu_a, sigma_a),
   b_d[distri_id] ~ dnorm (mu_b, sigma_b),
   mu_a ~ dnorm (0,0.5),
   mu_b ~ dnorm (0,1),
-  c(sigma,sigma_a, sigma_b) ~ exponential (1),
-  gq> vector[pais]:b <<- b0 + bz * sigma_pais
-), data = all_sites_model_ind[, c("log_n",
-                                  "distri_id",
-                                  "temp_mean", "n")] ,
+  c(sigma,sigma_a, sigma_b) ~ exponential (1))
+  , data = all_sites_model_ba[, c("distri_id",
+                                  "temp_mean_scaled",
+                                  "basal_a_scaled")] ,
 chains=4 , cores=4
 )
 
+
+
+ggplot(all_sites_model_ba,
+       aes(temp_mean_scaled, basal_a_scaled ,
+           group = Distri, color = Distri)) +
+  geom_point(alpha = 0.5) +
+theme_classic()
+
+
+############plot preditos########
+
+temp_seq <- seq(
+  min (all_sites_model_ba$temp_mean_scaled),
+  max (all_sites_model_ba$temp_mean_scaled), length.out = 100)
+
+distri_values <- sort(unique(all_sites_model_ba$Distri))
+
+pred_data <- expand.grid(
+  temp_mean_scaled = temp_seq,
+  distri_id = distri_values
+)
+
+mu_pred <- link(
+  model_simple_ab,
+  data = pred_data,
+  n = 100
+)
+
+   # amostras x (idades x países)
+pred_data <- pred_data %>%
+  mutate(
+    mean = apply(mu_pred, 2, mean),
+    lower = apply(mu_pred, 2, PI, prob = 0.89)[1, ],
+    upper = apply(mu_pred, 2, PI, prob = 0.89)[2, ]
+  )
+ggplot() +
+  geom_point(
+    data = all_sites_model_ba,
+    aes(
+      x = temp_mean_scaled,
+      y = basal_a_scaled,
+      color = Distri
+    ),
+    alpha = 0.5) +
+  geom_ribbon(
+    data = pred_data,
+    aes(
+      x = temp_mean_scaled,
+      ymin = lower,
+      ymax = upper,
+      fill = factor(distri_id)),
+    alpha = 0.2
+  )+
+  geom_line(
+    data = pred_data,
+    aes(
+      x = temp_mean_scaled,
+      y = mean,
+      color = factor(distri_id),
+      group = distri_id
+    ),
+    linewidth = 1
+  ) +
+  labs(
+    x = "Mean temperature (scaled)",
+    y = "Basal area (scaled)",
+    color = "Distribution",
+    fill = "Distribution"
+  ) +
+  theme_classic()
+
+precis(model_simple_ab, depth =2)
+plot (precis(model_simple_ab, depth =2))
