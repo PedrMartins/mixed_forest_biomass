@@ -1,7 +1,5 @@
 source ("import_processing_biomass_data.R")
 library(rethinking)
-library(ggplot2)
-library(tidyr)
 
 
 #######processing data ###########
@@ -12,12 +10,7 @@ processin_data_model <- function (site, name ="cj", ind = FALSE) {
 
   if (ind == TRUE){
     result=count (result, binom,Fam,  Distri,sort =TRUE)
-  }else {result <- mutate(result, basla_area = (pi*DAP^2)/4) %>%
-    group_by(binom, Distri, Fam) %>%
-    summarise(
-      basal_area_ind = sum(basla_area),
-      .groups = "drop"
-    )}
+  }else {result <- mutate(result, basla_area = (pi*DAP^2)/4)}
 
       alti_site <- switch (name,
                          "bc"=803,
@@ -107,58 +100,45 @@ all_sites_model_ba <- bind_rows(
 
 
 
-
-
-ggplot(all_sites_model_ind,
-       aes(altitude, n ,
-           group = Distri, color = Distri)) +
-  geom_point(alpha = 0.5) +
-  theme_classic()
-
-
-
-
-
-
-
 all_sites_model_ind <-
   mutate(all_sites_model_ind,
-         distri_fac= factor(Distri),
-         distri_integer = as.integer(distri_fac),
-         distri_id = factor(distri_integer),
-         spp_fac = factor (binom),
-         spp_integer = as.integer(spp_fac),
-         spp_id = factor(spp_integer),
-         site_fac = factor (site),
-         site_integer = as.integer(site_fac),
-         site_id = factor(site_integer),
+         distri_id= factor(Distri),
+         distri_id = as.integer(distri_id),
+         distri_id = factor(distri_id),
+         spp_loc = paste(binom, site, sep = "_"),
+         spp_loc_id= factor(spp_loc),
+         spp_loc_id = as.integer(spp_loc_id),
+         spp_loc_id = factor(spp_loc_id),
          log_n = log (n),
          temp_mean_scaled = as.numeric (scale(temp_mean)))
 
 all_sites_model_ba <-
   mutate(all_sites_model_ba,
-         distri_fac= factor(Distri),
-         distri_integer = as.integer(distri_fac),
-         distri_id = factor(distri_integer),
-         spp_fac = factor (binom),
-         spp_integer = as.integer(spp_fac),
-         spp_id = factor(spp_integer),
-         site_fac = factor (site),
-         site_integer = as.integer(site_fac),
-         site_id = factor(site_integer),
-         basal_a_scaled = as.numeric (scale(basal_area_ind)),
+         distri_id= factor(Distri),
+         distri_id = as.integer(distri_id),
+         distri_id = factor(distri_id),
+         spp_loc = paste(binom, site, sep = "_"),
+         spp_loc_id= factor(spp_loc),
+         spp_loc_id = as.integer(spp_loc_id),
+         spp_loc_id = factor(spp_loc_id),
+         basal_wtht_minimum = c (basla_area - min(basla_area)),
+         basal_a_scaled = as.numeric (scale(basal_wtht_minimum)),
          temp_mean_scaled = as.numeric (scale(temp_mean)) )
 
 #######model n amostral poison ######
+
  model_test_ind <- ulam( alist(
-    n ~ dpois (lambda),
+   n ~ custom( poisson_lpmf(n | lambda) - log1m_exp(-lambda) ),
     log (lambda) <- log_n +
-      a[distri_id]  +  b1[distri_id] * temp_mean_scaled ,
-    a[distri_id] ~ dnorm (0, 1),
-    b1[distri_id] ~ dnorm (0, 1)
+      a [spp_loc_id]  +  b1[distri_id] * temp_mean_scaled ,
+   a[spp_loc_id] ~ dnorm (0, 0.5),
+   b1[distri_id] ~ dnorm (mu, sigma),
+   mu ~ dnorm (0,0.2),
+   sigma ~ exponential (1)
   ), data = all_sites_model_ind[, c("log_n",
                                 "distri_id",
-                                "temp_mean_scaled", "n")] ,
+                                "temp_mean_scaled", "n",
+                                "spp_loc_id")] ,
   chains=4 , cores=4
   )
 
