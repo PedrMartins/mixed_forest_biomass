@@ -58,6 +58,17 @@ processin_data_model <- function (site, name ="cj", ind = FALSE) {
 
     result$site <- rep(name_site, length(result$binom))
 
+    area_site <- switch (name,
+                         "bc"=1,
+                         "it"=1,
+                         "cj"=1,
+                         "Fsf"=1,
+                         "Fbar"=1,
+                         "bp"=0.5)
+
+    result$area <- rep(area_site, length(result$binom))
+
+
   result
 }
 
@@ -108,8 +119,11 @@ all_sites_model_ind <-
          spp_loc = paste(binom, site, sep = "_"),
          spp_loc_id= factor(spp_loc),
          spp_loc_id = as.integer(spp_loc_id),
-         spp_loc_id = factor(spp_loc_id),
-         log_n = log (n),
+         site_id= factor(site),
+         site_id = as.integer(site_id),
+         spp_id= factor(binom),
+         spp_id = as.integer(spp_id),
+         log_a= log (area),
          temp_mean_scaled = as.numeric (scale(temp_mean)))
 
 all_sites_model_ba <-
@@ -129,23 +143,22 @@ all_sites_model_ba <-
 
  model_test_ind <- ulam( alist(
    n ~ custom( poisson_lpmf(n | lambda) - log1m_exp(-lambda) ),
-    log (lambda) <- log_n +
-      a [spp_loc_id]  +  b1[distri_id] * temp_mean_scaled ,
+    log (lambda) <- log_a + a [spp_loc_id]  +  b1[distri_id]
+   * temp_mean_scaled ,
    a[spp_loc_id] ~ dnorm (0, 0.5),
-   b1[distri_id] ~ dnorm (mu, sigma),
-   mu ~ dnorm (0,0.2),
-   sigma ~ exponential (1)
-  ), data = all_sites_model_ind[, c("log_n",
+   b1[distri_id] ~ dnorm (0, 0.5)
+  ), data = all_sites_model_ind[, c("log_a",
                                 "distri_id",
                                 "temp_mean_scaled", "n",
-                                "spp_loc_id")] ,
-  chains=4 , cores=4
+                                "spp_loc_id")],chains=5 , cores=4
   )
 
 
 precis (model_test_ind, depth = 2)
-plot (precis (model_test_ind, depth = 2))
-
+posterior <- extract.samples(model_test_ind)
+head (posterior$a, 40)
+all_sites_model_ind ["spp_loc_id" == "177",]
+head (all_sites_model_ind)
 
 temp_seq <- seq(
   min(all_sites_model_ind$temp_mean_scaled, na.rm = TRUE),
