@@ -145,12 +145,12 @@ all_sites_model_ba <-
    n ~ custom( poisson_lpmf(n | lambda) - log1m_exp(-lambda) ),
     log (lambda) <- log_a + a [spp_loc_id]  +  b1[distri_id]
    * temp_mean_scaled ,
-   a[spp_loc_id] ~ dnorm (0, 0.5),
+   a[spp_loc_id] ~ dnorm (0,0.5),
    b1[distri_id] ~ dnorm (0, 0.5)
   ), data = all_sites_model_ind[, c("log_a",
                                 "distri_id",
                                 "temp_mean_scaled", "n",
-                                "spp_loc_id")],chains=5 , cores=4
+                                "spp_loc_id")],chains=4 , cores=4
   )
 
 
